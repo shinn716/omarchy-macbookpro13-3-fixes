@@ -46,6 +46,11 @@ case ${1:-} in
       log "removing thunderbolt ${up##*/} under ${root##*/}"
       echo 1 > "$up/remove"
     done
+    # The T1 (iBridge, Touch Bar) wakes the machine every 40 minutes. Lid, keyboard and power button do not need it.
+    for id in /sys/bus/usb/devices/*/idProduct; do
+      dev=${id%/*}
+      [[ $(cat "$dev/idVendor"):$(cat "$id") == 05ac:8600 ]] && echo disabled > "$dev/power/wakeup"
+    done
     if [[ -d /sys/module/brcmfmac ]]; then
       touch $state/wifi
       # Without a driver the card could enter D3cold and not come back, or wake the machine.

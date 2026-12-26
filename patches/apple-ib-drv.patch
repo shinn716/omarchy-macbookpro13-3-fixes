@@ -1,6 +1,16 @@
 --- a/apple-touchbar.c
 +++ b/apple-touchbar.c
-@@ -1405,8 +1405,10 @@
+@@ -278,7 +278,8 @@
+ 
+ 	kfree(buf);
+ 
+-	return rc;
++	/* success is the number of bytes sent, but the worker expects 0 */
++	return rc < 0 ? rc : 0;
+ }
+ 
+ static int appletb_set_tb_disp(struct appletb_device *tb_dev,
+@@ -1405,8 +1406,10 @@
  	if (iface_info)
  		iface_info->suspended = false;
  
@@ -12,7 +22,7 @@
  		/*
  		 * Restore touch bar state. Note that autopm state is not
  		 * preserved, so need explicitly restore that here.
-@@ -1424,6 +1426,26 @@
+@@ -1424,6 +1427,26 @@
  
  	return 0;
  }
@@ -39,7 +49,7 @@
  #endif
  
  static struct appletb_device *appletb_alloc_device(void)
-@@ -1471,6 +1493,7 @@
+@@ -1471,6 +1494,7 @@
  	.input_configured = appletb_input_configured,
  #ifdef CONFIG_PM
  	.suspend = appletb_suspend,

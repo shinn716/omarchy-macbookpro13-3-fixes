@@ -56,10 +56,15 @@ say "==> Touch Bar 睡眠後恢復" "==> Touch Bar after sleep"
 tb=/usr/src/apple-ib-drv-0.1
 if [[ ! -f $tb/apple-touchbar.c ]]; then
   say "找不到 Touch Bar 驅動，請照 README 先安裝，再重跑一次" "Touch Bar driver not found; install it as the README says, then run this again"
-elif grep -q appletb_resume "$tb/apple-touchbar.c"; then
+elif grep -q 'return rc < 0 ? rc : 0;' "$tb/apple-touchbar.c"; then
   say "已是最新，略過" "Already up to date, skipping"
 else
-  sudo patch -p1 -d "$tb" < patches/apple-ib-drv.patch
+  if grep -q appletb_resume "$tb/apple-touchbar.c"; then
+    # patched by the first release, which lacks only the key fix
+    sudo sed -i '/^static int appletb_set_tb_mode/,/^}/ s|^\treturn rc;$|\t/* success is the number of bytes sent, but the worker expects 0 */\n\treturn rc < 0 ? rc : 0;|' "$tb/apple-touchbar.c"
+  else
+    sudo patch -p1 -d "$tb" < patches/apple-ib-drv.patch
+  fi
   sudo dkms build apple-ib-drv/0.1 -k "$(uname -r)" --force
   sudo dkms install apple-ib-drv/0.1 -k "$(uname -r)" --force
 fi
