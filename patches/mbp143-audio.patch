@@ -1,0 +1,55 @@
+diff --git i/conf/mbp143-audio-device.lua w/conf/mbp143-audio-device.lua
+index e841e67..9f78bb6 100644
+--- i/conf/mbp143-audio-device.lua
++++ w/conf/mbp143-audio-device.lua
+@@ -1,3 +1,4 @@
++-- Local change: the microphone steps (3 and 4) are not called; upstream issue #1 can mute the internal mic.
+ -- mbp143-audio-device.lua: MacBookPro14,3 sound card, kept in the state the
+ -- speaker graph needs (wireplumber.conf.in).
+ --
+@@ -297,8 +298,6 @@ end
+ 
+ function update (device)
+   followJack (device)
+-  followProfileForRoutes (device)
+-  followMicRoute (device)
+   local active = activeProfile (device)
+   if active and active.name == SPEAKERS then
+     holdSpeakerRoute (device)
+@@ -332,5 +331,4 @@ om:connect ("objects-changed", function (om)
+   seen = now
+ end)
+ 
+-micOm:activate ()
+ om:activate ()
+diff --git i/conf/wireplumber.conf.in w/conf/wireplumber.conf.in
+index da6678b..25615d0 100644
+--- i/conf/wireplumber.conf.in
++++ w/conf/wireplumber.conf.in
+@@ -1,3 +1,5 @@
++# From https://github.com/dnlbtz/mbp143-audio v1.0.1 (d18149e), microphone graph left out.
++# Confirmed for this MacBookPro13,3: Apple layout-id 57, same as the 14,3.
+ # mbp143-audio: MacBookPro14,3 audio DSP, set up by WirePlumber.
+ #
+ # Every rule in this file keys on the hardware, so on any other machine it does nothing:
+@@ -80,20 +82,6 @@ node.software-dsp.rules = [
+       }
+     }
+   }
+-  {
+-    matches = [
+-      {
+-        node.name = "alsa_input.pci-0000_00_1f.3.analog-stereo"
+-        alsa.components = "~HDA:10138409,106b3900,.*"
+-      }
+-    ]
+-    actions = {
+-      # not hidden: the raw source carries the port choice (internal or headset mic)
+-      create-filter = {
+-        filter-path = "@DATADIR@/mbp143-audio/mic.json"
+-      }
+-    }
+-  }
+ ]
+ 
+ wireplumber.components = [

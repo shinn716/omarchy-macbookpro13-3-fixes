@@ -1,0 +1,49 @@
+--- a/apple-touchbar.c
++++ b/apple-touchbar.c
+@@ -1405,8 +1405,10 @@
+ 	if (iface_info)
+ 		iface_info->suspended = false;
+ 
++	/* T1 has no display interface, see appletb_test_and_mark_active() */
+ 	if ((tb_dev->mode_iface.hdev && !tb_dev->mode_iface.suspended) &&
+-	    (tb_dev->disp_iface.hdev && !tb_dev->disp_iface.suspended)) {
++	    (tb_dev->is_t1 ||
++	     (tb_dev->disp_iface.hdev && !tb_dev->disp_iface.suspended))) {
+ 		/*
+ 		 * Restore touch bar state. Note that autopm state is not
+ 		 * preserved, so need explicitly restore that here.
+@@ -1424,6 +1426,26 @@
+ 
+ 	return 0;
+ }
++
++/*
++ * s2idle keeps the iBridge powered, so USB calls .resume and not .reset_resume.
++ * .resume also runs after USB autosuspend, which appletb_suspend() ignores, so
++ * only restore an interface that went through a system suspend.
++ */
++static int appletb_resume(struct hid_device *hdev)
++{
++	struct appletb_device *tb_dev = hid_get_drvdata(hdev);
++	struct appletb_iface_info *iface_info;
++	unsigned long flags;
++	bool suspended;
++
++	spin_lock_irqsave(&tb_dev->tb_lock, flags);
++	iface_info = appletb_get_iface_info(tb_dev, hdev);
++	suspended = iface_info && iface_info->suspended;
++	spin_unlock_irqrestore(&tb_dev->tb_lock, flags);
++
++	return suspended ? appletb_reset_resume(hdev) : 0;
++}
+ #endif
+ 
+ static struct appletb_device *appletb_alloc_device(void)
+@@ -1471,6 +1493,7 @@
+ 	.input_configured = appletb_input_configured,
+ #ifdef CONFIG_PM
+ 	.suspend = appletb_suspend,
++	.resume = appletb_resume,
+ 	.reset_resume = appletb_reset_resume,
+ #endif
+ };

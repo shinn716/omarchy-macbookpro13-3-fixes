@@ -1,0 +1,405 @@
+diff --git a/install.cirrus.driver.sh b/install.cirrus.driver.sh
+index e255871..8ecb002 100755
+--- a/install.cirrus.driver.sh
++++ b/install.cirrus.driver.sh
+@@ -28,6 +28,9 @@ done
+ UNAME=${TARGET_UNAME:-${1:-$(uname -r)}}
+ 
+ kernel_version=$(echo $UNAME | cut -d '-' -f1)  #ie 5.2.7
++# strip any distribution suffix after '+', ie Debian 7.3.6+deb14 -> 7.3.6
++# otherwise the kernel.org download fails and we silently fall back to the x.y base release
++kernel_version=${kernel_version%%+*}
+ major_version=$(echo $kernel_version | cut -d '.' -f1)
+ minor_version=$(echo $kernel_version | cut -d '.' -f2)
+ major_minor=${major_version}${minor_version}
+diff --git a/makefiles/Makefile_cirrus b/makefiles/Makefile_cirrus
+index 4bd5256..805152b 100644
+--- a/makefiles/Makefile_cirrus
++++ b/makefiles/Makefile_cirrus
+@@ -1,6 +1,13 @@
+ # SPDX-License-Identifier: GPL-2.0
+ subdir-ccflags-y += -I$(src)/../../common
+ 
++# kernel 7.3.6 (stable backport of "ALSA: hda: Use linked list for jack table")
++# turned codec->jacktbl from a struct snd_array into a linked list
++# detect it from the headers rather than by version, as it may be backported elsewhere
++ifneq ($(shell grep -s jacktbl_last $(srctree)/include/sound/hda_codec.h),)
++ccflags-y += -DHDA_JACKTBL_LIST
++endif
++
+ #snd-hda-codec-cs420x-y :=	cs420x.o
+ #snd-hda-codec-cs421x-y :=	cs421x.o
+ snd-hda-codec-cs8409-y :=	cs8409.o cs8409-tables.o
+diff --git a/patch_cirrus/cirrus_apple.h b/patch_cirrus/cirrus_apple.h
+index 13366b6..f69cafd 100644
+--- a/patch_cirrus/cirrus_apple.h
++++ b/patch_cirrus/cirrus_apple.h
+@@ -489,6 +489,11 @@ struct cs8409_apple_spec {
+ 	int codec_suspended;
+ 	int subcodec_suspended;
+ 
++	// GPIO mask and direction as the boot setup left them
++	// resume compares the codec against these to see if it lost its setup
++	unsigned int boot_gpio_mask;
++	unsigned int boot_gpio_dir;
++
+ 	// add in specific nids for the intmike and linein as they seem to swap
+ 	// between macbook pros (14,3) and imacs (18,3)
+ 	int intmike_nid;
+@@ -911,10 +916,27 @@ static int cs_8409_capture_pcm_prepare(struct hda_pcm_stream *hinfo,
+ }
+ 
+ 
++// kernel 7.3.6 changed codec->jacktbl from snd_array to a linked list (HDA_JACKTBL_LIST set by Makefile)
++#ifdef HDA_JACKTBL_LIST
++#define cs8409_jacktbl_used(codec) ((codec)->jacktbl_used)
++#else
++#define cs8409_jacktbl_used(codec) ((codec)->jacktbl.used)
++#endif
++
+ // another copied routine as this is local to hda_jack.c
+ static struct hda_jack_tbl *
+ cs8409_any_jack_tbl_get_from_nid(struct hda_codec *codec, hda_nid_t nid)
+ {
++#ifdef HDA_JACKTBL_LIST
++        struct hda_jack_tbl *jack;
++
++        if (!nid)
++                return NULL;
++        for (jack = codec->jacktbl; jack; jack = jack->next)
++                if (jack->nid == nid)
++                        return jack;
++        return NULL;
++#else
+         struct hda_jack_tbl *jack = codec->jacktbl.list;
+         int i;
+ 
+@@ -924,6 +946,7 @@ cs8409_any_jack_tbl_get_from_nid(struct hda_codec *codec, hda_nid_t nid)
+                 if (jack->nid == nid)
+                         return jack;
+         return NULL;
++#endif
+ }
+ 
+ // another copied routine as this is local to hda_jack.c
+@@ -941,9 +964,22 @@ cs_8409_hda_jack_tbl_new(struct hda_codec *codec, hda_nid_t nid, int dev_id)
+ 
+         if (jack)
+                 return jack;
++#ifdef HDA_JACKTBL_LIST
++        // entries are now individually allocated and linked, and freed by snd_hda_jack_tbl_clear()
++        jack = kzalloc(sizeof(*jack), GFP_KERNEL);
++        if (!jack)
++                return NULL;
++        if (!codec->jacktbl)
++                codec->jacktbl = jack;
++        else
++                codec->jacktbl_last->next = jack;
++        codec->jacktbl_last = jack;
++        codec->jacktbl_used++;
++#else
+         jack = snd_array_new(&codec->jacktbl);
+         if (!jack)
+                 return NULL;
++#endif
+         jack->nid = nid;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+         jack->dev_id = dev_id;
+@@ -959,7 +995,7 @@ cs_8409_hda_jack_tbl_new(struct hda_codec *codec, hda_nid_t nid, int dev_id)
+                  */
+                 jack->jack_detect = existing_nid_jack->jack_detect;
+         } else {
+-                jack->tag = codec->jacktbl.used;
++                jack->tag = cs8409_jacktbl_used(codec);
+         }
+         //// use this to prevent AC_VERB_GET_PIN_SENSE (f09) verbs being sent - not seen in OSX logs
+         // well it does but it also makes the jack seem permanently connected
+@@ -989,11 +1025,16 @@ cs_8409_find_callback_from_list(struct hda_jack_tbl *jack,
+ // quick debug callback list function
+ void cs_8409_dump_callback(struct hda_codec *codec)
+ {
+-        struct hda_jack_tbl *jack = codec->jacktbl.list;
++        struct hda_jack_tbl *jack;
+         int i;
+         struct hda_jack_callback *cb;
+ 
++#ifdef HDA_JACKTBL_LIST
++        for (i = 0, jack = codec->jacktbl; jack; i++, jack = jack->next) {
++#else
++        jack = codec->jacktbl.list;
+         for (i = 0; i < codec->jacktbl.used; i++, jack++) {
++#endif
+                 for (cb = jack->callback; cb; cb = cb->next) {
+ 		        printk("snd_hda_intel: cs_8409_dump_callback jack num %d nid 0x%02x tag 0x%08x func %pF\n",i,jack->nid,jack->tag,cb->func);
+                 }
+@@ -1668,6 +1709,49 @@ static int cs_8409_wait_for_resume(struct hda_codec *codec, int msleeptim, int t
+         return 0;
+ }
+ 
++static int cs_8409_boot_setup(struct hda_codec *codec);
++
++// the boot setup (cs_8409_boot_setup) runs once at probe
++// when the codec loses power (S3, or the power off of a hibernation) the codec and the
++// amps come back reset, and resume only replays cached HDA verbs - the speakers stay silent
++// the GPIO mask and direction show it: the boot setup leaves them at board specific values
++// that nothing changes afterwards, so they are saved at the end of it and resume runs the
++// boot setup again when the codec no longer reads the same
++// after S3 everything reads 0; after a hibernate restore a MacBookPro14,3 read mask and
++// direction 0x20 instead of 0x27/0x22 (GPIO 5, the amps reset, driven low by the firmware)
++// and a MacBookPro14,2 read mask 0
++// a runtime resume (power_save) keeps the GPIOs, so nothing is run again then
++// GPIO data is not compared - inputs such as the CS42L83 interrupt line change it
++static void cs_8409_apple_save_gpio_state(struct hda_codec *codec)
++{
++        struct cs8409_apple_spec *spec = codec->spec;
++
++        spec->boot_gpio_mask = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_MASK, 0);
++        spec->boot_gpio_dir = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_DIRECTION, 0);
++        codec_info(codec, "cs_8409_apple_save_gpio_state GPIO mask 0x%02x direction 0x%02x after the boot setup\n",
++                   spec->boot_gpio_mask, spec->boot_gpio_dir);
++}
++
++static int cs_8409_apple_lost_state(struct hda_codec *codec)
++{
++        struct cs8409_apple_spec *spec = codec->spec;
++        unsigned int gpio_mask, gpio_dir;
++
++        // nothing saved - the boot setup has not finished or set no GPIOs
++        if (!spec->boot_gpio_mask)
++                return 0;
++        gpio_mask = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_MASK, 0);
++        gpio_dir = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_DIRECTION, 0);
++        // a codec that does not answer reads all ones - nothing to set up then
++        if (gpio_mask == 0xffffffff)
++                return 0;
++        if (gpio_mask == spec->boot_gpio_mask && gpio_dir == spec->boot_gpio_dir)
++                return 0;
++        codec_info(codec, "cs_8409_apple_lost_state codec lost its setup (GPIO mask 0x%02x direction 0x%02x, after the boot setup 0x%02x 0x%02x), running the boot setup again\n",
++                   gpio_mask, gpio_dir, spec->boot_gpio_mask, spec->boot_gpio_dir);
++        return 1;
++}
++
+ static int cs_8409_apple_resume(struct hda_codec *codec)
+ {
+         myprintk("snd_hda_intel: cs_8409_apple_resume\n");
+@@ -1682,6 +1766,21 @@ static int cs_8409_apple_resume(struct hda_codec *codec)
+         else
+                 { myprintk("snd_hda_intel: cs_8409_apple_resume pm event %d UNKNOWN!!\n", codec->core.dev.power.power_state.event); }
+         myprintk("snd_hda_intel: cs_8409_apple_resume codec_suspended %d\n", spec->codec_suspended);
++        if (cs_8409_apple_lost_state(codec))
++        {
++                if (cs_8409_boot_setup(codec) < 0)
++                        codec_err(codec, "cs_8409_apple_resume boot setup failed\n");
++                // a stream kept open over the suspend is only prepared again, not reopened,
++                // so its init count (reset at open) would skip the play/capture setup on the
++                // codec the boot setup just reset - a held capture then delivers no samples
++                spec->play_init = 0;
++                spec->play_init_count = 0;
++                spec->capture_init = 0;
++                spec->capture_init_count = 0;
++                spec->headset_play_format_setup_needed = 1;
++                spec->headset_capture_format_setup_needed = 1;
++                cs_8409_apple_save_gpio_state(codec);
++        }
+         // code copied from default resume ops
+         snd_hda_codec_init(codec);       
+ 	snd_hda_regmap_sync(codec);
+@@ -3632,7 +3731,7 @@ static int cs8409_apple(struct hda_codec *codec)
+ 
+         // the jack detect enable callback can be either in PRE_PROBE or PROBE phase
+ 
+-        myprintk("snd_hda_intel: cs 8409 jack used %d\n",codec->jacktbl.used);
++        myprintk("snd_hda_intel: cs 8409 jack used %d\n",cs8409_jacktbl_used(codec));
+ 
+         // we need to figure out how to setup the jack detect callback
+         // not clear what nid should be used - 0x01 or 0x47
+@@ -3640,7 +3739,7 @@ static int cs8409_apple(struct hda_codec *codec)
+         // so far the tag seems to be 0x37
+         //cs_8409_hda_jack_detect_enable_callback(codec, 0x01, 0, 0x37, cs_8409_cs42l83_callback);
+ 
+-        //myprintk("snd_hda_intel: cs 8409 jack used callback %d\n",codec->jacktbl.used);
++        //myprintk("snd_hda_intel: cs 8409 jack used callback %d\n",cs8409_jacktbl_used(codec));
+ 
+ 
+         //      cs8409_pinmux_init(codec);
+@@ -3724,7 +3823,7 @@ static int cs8409_apple(struct hda_codec *codec)
+ 	snd_hda_codec_set_name(codec, "CS8409/CS42L83");
+ 
+ 
+-	myprintk("snd_hda_intel: cs 8409 jack used post %d\n",codec->jacktbl.used);
++	myprintk("snd_hda_intel: cs 8409 jack used post %d\n",cs8409_jacktbl_used(codec));
+ 
+ #ifdef MYSOUNDDEBUGFULL
+ 	cs_8409_dump_callback(codec);
+@@ -3740,6 +3839,8 @@ static int cs8409_apple(struct hda_codec *codec)
+        if (err < 0)
+                goto error;
+ 
++       cs_8409_apple_save_gpio_state(codec);
++
+        // update the headset phase
+        spec->headset_phase = 2;
+ 
+diff --git a/patch_cirrus/patch_cirrus_apple.h b/patch_cirrus/patch_cirrus_apple.h
+index 013295d..5331fed 100644
+--- a/patch_cirrus/patch_cirrus_apple.h
++++ b/patch_cirrus/patch_cirrus_apple.h
+@@ -490,6 +490,11 @@ struct cs8409_apple_spec {
+ 	int codec_suspended;
+ 	int subcodec_suspended;
+ 
++	// GPIO mask and direction as the boot setup left them
++	// resume compares the codec against these to see if it lost its setup
++	unsigned int boot_gpio_mask;
++	unsigned int boot_gpio_dir;
++
+ 	// add in specific nids for the intmike and linein as they seem to swap
+ 	// between macbook pros (14,3) and imacs (18,3)
+ 	int intmike_nid;
+@@ -1638,6 +1643,49 @@ static int cs_8409_wait_for_resume(struct hda_codec *codec, int msleeptim, int t
+         return 0;
+ }
+ 
++static int cs_8409_boot_setup(struct hda_codec *codec);
++
++// the boot setup (cs_8409_boot_setup) runs once at probe
++// when the codec loses power (S3, or the power off of a hibernation) the codec and the
++// amps come back reset, and resume only replays cached HDA verbs - the speakers stay silent
++// the GPIO mask and direction show it: the boot setup leaves them at board specific values
++// that nothing changes afterwards, so they are saved at the end of it and resume runs the
++// boot setup again when the codec no longer reads the same
++// after S3 everything reads 0; after a hibernate restore a MacBookPro14,3 read mask and
++// direction 0x20 instead of 0x27/0x22 (GPIO 5, the amps reset, driven low by the firmware)
++// and a MacBookPro14,2 read mask 0
++// a runtime resume (power_save) keeps the GPIOs, so nothing is run again then
++// GPIO data is not compared - inputs such as the CS42L83 interrupt line change it
++static void cs_8409_apple_save_gpio_state(struct hda_codec *codec)
++{
++        struct cs8409_apple_spec *spec = codec->spec;
++
++        spec->boot_gpio_mask = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_MASK, 0);
++        spec->boot_gpio_dir = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_DIRECTION, 0);
++        codec_info(codec, "cs_8409_apple_save_gpio_state GPIO mask 0x%02x direction 0x%02x after the boot setup\n",
++                   spec->boot_gpio_mask, spec->boot_gpio_dir);
++}
++
++static int cs_8409_apple_lost_state(struct hda_codec *codec)
++{
++        struct cs8409_apple_spec *spec = codec->spec;
++        unsigned int gpio_mask, gpio_dir;
++
++        // nothing saved - the boot setup has not finished or set no GPIOs
++        if (!spec->boot_gpio_mask)
++                return 0;
++        gpio_mask = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_MASK, 0);
++        gpio_dir = snd_hda_codec_read(codec, codec->core.afg, 0, AC_VERB_GET_GPIO_DIRECTION, 0);
++        // a codec that does not answer reads all ones - nothing to set up then
++        if (gpio_mask == 0xffffffff)
++                return 0;
++        if (gpio_mask == spec->boot_gpio_mask && gpio_dir == spec->boot_gpio_dir)
++                return 0;
++        codec_info(codec, "cs_8409_apple_lost_state codec lost its setup (GPIO mask 0x%02x direction 0x%02x, after the boot setup 0x%02x 0x%02x), running the boot setup again\n",
++                   gpio_mask, gpio_dir, spec->boot_gpio_mask, spec->boot_gpio_dir);
++        return 1;
++}
++
+ static int cs_8409_apple_resume(struct hda_codec *codec)
+ {
+         myprintk("snd_hda_intel: cs_8409_apple_resume\n");
+@@ -1652,6 +1700,21 @@ static int cs_8409_apple_resume(struct hda_codec *codec)
+         else
+                 { myprintk("snd_hda_intel: cs_8409_apple_resume pm event %d UNKNOWN!!\n", codec->core.dev.power.power_state.event); }
+ 	myprintk("snd_hda_intel: cs_8409_apple_resume codec_suspended %d\n", spec->codec_suspended);
++        if (cs_8409_apple_lost_state(codec))
++        {
++                if (cs_8409_boot_setup(codec) < 0)
++                        codec_err(codec, "cs_8409_apple_resume boot setup failed\n");
++                // a stream kept open over the suspend is only prepared again, not reopened,
++                // so its init count (reset at open) would skip the play/capture setup on the
++                // codec the boot setup just reset - a held capture then delivers no samples
++                spec->play_init = 0;
++                spec->play_init_count = 0;
++                spec->capture_init = 0;
++                spec->capture_init_count = 0;
++                spec->headset_play_format_setup_needed = 1;
++                spec->headset_capture_format_setup_needed = 1;
++                cs_8409_apple_save_gpio_state(codec);
++        }
+         // code copied from default resume patch ops
+ 	if (codec->patch_ops.init)
+ 	        codec->patch_ops.init(codec);
+@@ -3674,6 +3737,8 @@ static int patch_cs8409_apple(struct hda_codec *codec)
+        if (err < 0)
+                goto error;
+ 
++       cs_8409_apple_save_gpio_state(codec);
++
+        // update the headset phase
+        spec->headset_phase = 2;
+ 
+diff --git a/patch_cirrus/patch_cs8409.h b/patch_cirrus/patch_cs8409.h
+index 8b1826e..63552e4 100644
+--- a/patch_cirrus/patch_cs8409.h
++++ b/patch_cirrus/patch_cs8409.h
+@@ -417,6 +417,11 @@ struct cs8409_spec {
+ 	int codec_suspended;
+ 	int subcodec_suspended;
+ 
++	// GPIO mask and direction as the boot setup left them
++	// resume compares the codec against these to see if it lost its setup
++	unsigned int boot_gpio_mask;
++	unsigned int boot_gpio_dir;
++
+ 	// add in specific nids for the intmike and linein as they seem to swap
+ 	// between macbook pros (14,3) and imacs (18,3)
+ 	int intmike_nid;
+diff --git a/patch_cs8409.h.diff b/patch_cs8409.h.diff
+index 0a892fa..34a13cf 100644
+--- a/patch_cs8409.h.diff
++++ b/patch_cs8409.h.diff
+@@ -425,7 +425,7 @@
+  	unsigned int suspended:1;
+  	unsigned int paged:1;
+  	unsigned int last_page;
+-@@ -342,6 +368,147 @@
++@@ -342,6 +368,152 @@
+  	unsigned int init_done:1;
+  	unsigned int build_ctrl_done:1;
+  
+@@ -478,6 +478,11 @@
+ +       int codec_suspended;
+ +       int subcodec_suspended;
+ +
+++       // GPIO mask and direction as the boot setup left them
+++       // resume compares the codec against these to see if it lost its setup
+++       unsigned int boot_gpio_mask;
+++       unsigned int boot_gpio_dir;
+++
+ +       // add in specific nids for the intmike and linein as they seem to swap
+ +       // between macbook pros (14,3) and imacs (18,3)
+ +       int intmike_nid;
+diff --git a/patch_patch_cs8409.h.diff b/patch_patch_cs8409.h.diff
+index 15c61aa..91357ba 100644
+--- a/patch_patch_cs8409.h.diff
++++ b/patch_patch_cs8409.h.diff
+@@ -430,7 +430,7 @@ index d0b725c..d8b5232 100644
+  	unsigned int suspended:1;
+  	unsigned int paged:1;
+  	unsigned int last_page;
+-@@ -339,6 +365,147 @@
++@@ -339,6 +365,152 @@
+  	unsigned int init_done:1;
+  	unsigned int build_ctrl_done:1;
+  
+@@ -483,6 +483,11 @@ index d0b725c..d8b5232 100644
+ +	int codec_suspended;
+ +	int subcodec_suspended;
+ +
+++	// GPIO mask and direction as the boot setup left them
+++	// resume compares the codec against these to see if it lost its setup
+++	unsigned int boot_gpio_mask;
+++	unsigned int boot_gpio_dir;
+++
+ +	// add in specific nids for the intmike and linein as they seem to swap
+ +	// between macbook pros (14,3) and imacs (18,3)
+ +	int intmike_nid;

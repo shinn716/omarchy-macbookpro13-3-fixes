@@ -1,0 +1,2 @@
+# The SSD does not reliably return from D3cold. Omarchy's fix targets 01:00.0, which is the Radeon here.
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{class}=="0x010802", ATTR{d3cold_allowed}="0"

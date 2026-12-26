@@ -1,0 +1,68 @@
+#!/bin/bash
+# systemd-sleep hook for MacBookPro13,3: the Thunderbolt bridges stall suspend/resume, so detach them around sleep.
+# Based on github.com/mihneadevries/mbp14-3-linux-sleep-fix (GPL-2.0), without its ASOC.SOCW call, which hard-freezes this T1.
+# "check" runs before systemd-suspend.service (see its drop-in): a hook cannot cancel sleep, a failed ExecStartPre can.
+state=/run/mbp-sleep-hook
+log() { echo "$*" | systemd-cat -t mbp-sleep; }
+
+# Upstream port of each Thunderbolt controller; the USB-C ports' xHCI controllers sit below it too.
+bridges() {
+  local nhi
+  for nhi in /sys/bus/pci/drivers/thunderbolt/0000:*; do
+    [[ -e $nhi ]] && dirname "$(dirname "$(readlink -f "$nhi")")"
+  done
+}
+
+# Unmount and lock every disk below a bridge. Fails if one is still in use.
+release_disks() {
+  local up disk type dev
+  for up in $(bridges); do
+    for disk in /sys/block/*; do
+      [[ $(readlink -f "$disk") == "$up"/* ]] || continue
+      while read -r type dev; do
+        if [[ -n $(lsblk -dnro MOUNTPOINTS "$dev") ]]; then
+          umount --all-targets "$dev" || { log "sleep cancelled: $dev is in use"; return 1; }
+        fi
+        if [[ $type == crypt ]]; then
+          cryptsetup close "$dev" || { log "sleep cancelled: $dev is in use"; return 1; }
+        fi
+      done < <(lsblk -nrpo TYPE,NAME "/dev/${disk##*/}" | tac)
+      log "released ${disk##*/}"
+    done
+  done
+}
+
+case ${1:-} in
+  check)
+    sync
+    release_disks || exit 1
+    ;;
+  pre)
+    mkdir -p $state; : > $state/roots
+    for up in $(bridges); do
+      root=$(dirname "$up")
+      basename "$root" >> $state/roots
+      echo disabled > "$root/power/wakeup"
+      log "removing thunderbolt ${up##*/} under ${root##*/}"
+      echo 1 > "$up/remove"
+    done
+    if [[ -d /sys/module/brcmfmac ]]; then
+      touch $state/wifi
+      # Without a driver the card could enter D3cold and not come back, or wake the machine.
+      for wifi in /sys/bus/pci/drivers/brcmfmac/0000:*; do
+        [[ -e $wifi ]] || continue
+        wifi=$(readlink -f "$wifi")
+        echo 0 > "$wifi/d3cold_allowed"
+        echo disabled > "$(dirname "$wifi")/power/wakeup"
+      done
+      timeout 15 modprobe -r brcmfmac_wcc brcmfmac || log "brcmfmac unload failed"
+    fi
+    ;;
+  post)
+    for r in $(sort -u $state/roots 2>/dev/null); do echo 1 > "/sys/bus/pci/devices/$r/rescan"; done
+    if [[ -e $state/wifi ]]; then modprobe brcmfmac || log "brcmfmac reload failed"; fi
+    rm -rf $state
+    log "restored, xhci controllers: $(ls /sys/bus/pci/drivers/xhci_hcd | grep -c 0000)"
+    ;;
+esac
+exit 0
