@@ -9,6 +9,7 @@ I run these on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy. They are specific to 
 | Sleep | Hangs after closing the lid | Thunderbolt and Wi-Fi are detached before sleep and come back on wake, using s2idle. External USB-C disks are unmounted first. If one is still in use, the Mac stays awake |
 | Sleep | The T1 chip wakes the Mac every 40 minutes | The sleep script turns off its wake-up; tapping the Touch Bar no longer wakes the Mac |
 | Speaker driver | No sound at all | [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) with PRs #238 and #249, and audio power saving turned off |
+| Microphone | Recording stops without an error a few seconds after playback ends, and the input volume setting is ignored | Speaker driver patch. 80% input volume suits normal speech here |
 | Speaker sound | Thin, weak bass | Apple's speaker parameters (layout 57), from [mbp143-audio](https://github.com/dnlbtz/mbp143-audio) |
 | Touch Bar | Shows media keys by default | Shows F1 to F12 by default |
 | Touch Bar | Stays dark, or lights up but ignores taps, after sleep | Driver patch that restores the display and the keys on wake |
@@ -61,6 +62,7 @@ journalctl -k -b | grep -A1 'property: layout-id'
 
 - A full run of `install.sh` on a fresh system (I installed the parts one by one, on one machine)
 - Automatic switching when headphones are plugged in or out, and high volume
+- Headset microphones. From the driver code, recording with one probably still stops when playback ends
 - Sleep in deep (S3) mode, and overnight sleep. The longest unbroken sleep so far was about 40 minutes
 - Sleep with a real USB-C disk attached. On simulated disks, unmounting works, encrypted disks get locked, and a disk in use blocks sleep
 

@@ -337,6 +337,52 @@ index 013295d..5331fed 100644
         // update the headset phase
         spec->headset_phase = 2;
  
+diff --git a/patch_cirrus/patch_cirrus_real84.h b/patch_cirrus/patch_cirrus_real84.h
+index 635dd9b..5493b6e 100644
+--- a/patch_cirrus/patch_cirrus_real84.h
++++ b/patch_cirrus/patch_cirrus_real84.h
+@@ -3250,10 +3250,13 @@ static void cs_8409_playstop_real(struct hda_codec *codec)
+ 
+ 
+         //snd_hda_codec_write(codec, codec->core.afg, 0, AC_VERB_SET_POWER_STATE, 0x00000003); // 0x00170503
+-        hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
++        // powering down here would freeze a recording that is still running
++        if (!spec->capturing) {
++                hda_set_node_power_state(codec, codec->core.afg, AC_PWRST_D3);
+ 
+-        // weird - why set the inputs to powered off when stop playing??
+-        cs_8409_inputs_power_nids_off(codec);
++                // weird - why set the inputs to powered off when stop playing??
++                cs_8409_inputs_power_nids_off(codec);
++        }
+ 
+ 
+         // this is now going to run under mutex lock set in cs_8409_pcm_playback_pre_prepare_hook so nothing needed here
+@@ -3273,6 +3276,7 @@ static void cs_8409_playstop_real(struct hda_codec *codec)
+ static void cs_8409_capture_real(struct hda_codec *codec)
+ {
+         int retval;
++        int ch;
+         struct cs8409_apple_spec *spec = codec->spec;
+ 
+ 
+@@ -3311,6 +3315,16 @@ static void cs_8409_capture_real(struct hda_codec *codec)
+         cs_8409_intmike_volume_unmute(codec);
+         cs_8409_linein_volume_unmute(codec);
+ 
++        // the setup above forces fixed gains, so put back what the mixer has set
++        for (ch = 0; ch < 2; ch++) {
++                int side = AC_AMP_SET_INPUT | (ch ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT);
++
++                snd_hda_codec_write(codec, spec->intmike_adc_nid, 0, AC_VERB_SET_AMP_GAIN_MUTE,
++                        side | snd_hda_codec_amp_read(codec, spec->intmike_adc_nid, ch, HDA_INPUT, 0));
++                snd_hda_codec_write(codec, spec->intmike_nid, 0, AC_VERB_SET_AMP_GAIN_MUTE,
++                        side | snd_hda_codec_amp_read(codec, spec->intmike_nid, ch, HDA_INPUT, 0));
++        }
++
+         // so here we get AMP_GAIN_MUTE setups but nothing changes
+         // - so either this is a volume update with no change or unmute with no change
+         // - which to do with??
 diff --git a/patch_cirrus/patch_cs8409.h b/patch_cirrus/patch_cs8409.h
 index 8b1826e..63552e4 100644
 --- a/patch_cirrus/patch_cs8409.h
