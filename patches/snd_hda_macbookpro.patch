@@ -31,7 +31,7 @@ index 4bd5256..805152b 100644
  #snd-hda-codec-cs421x-y :=	cs421x.o
  snd-hda-codec-cs8409-y :=	cs8409.o cs8409-tables.o
 diff --git a/patch_cirrus/cirrus_apple.h b/patch_cirrus/cirrus_apple.h
-index 13366b6..f69cafd 100644
+index 13366b6..a10ca30 100644
 --- a/patch_cirrus/cirrus_apple.h
 +++ b/patch_cirrus/cirrus_apple.h
 @@ -489,6 +489,11 @@ struct cs8409_apple_spec {
@@ -190,17 +190,17 @@ index 13366b6..f69cafd 100644
 +        {
 +                if (cs_8409_boot_setup(codec) < 0)
 +                        codec_err(codec, "cs_8409_apple_resume boot setup failed\n");
-+                // a stream kept open over the suspend is only prepared again, not reopened,
-+                // so its init count (reset at open) would skip the play/capture setup on the
-+                // codec the boot setup just reset - a held capture then delivers no samples
-+                spec->play_init = 0;
-+                spec->play_init_count = 0;
-+                spec->capture_init = 0;
-+                spec->capture_init_count = 0;
-+                spec->headset_play_format_setup_needed = 1;
-+                spec->headset_capture_format_setup_needed = 1;
 +                cs_8409_apple_save_gpio_state(codec);
 +        }
++        // a stream kept open over the suspend is only prepared again, not reopened, so its
++        // init count (reset at open) would skip the play/capture setup. s2idle keeps the GPIOs,
++        // but the suspend still clears the converter streams, so do this on every resume
++        spec->play_init = 0;
++        spec->play_init_count = 0;
++        spec->capture_init = 0;
++        spec->capture_init_count = 0;
++        spec->headset_play_format_setup_needed = 1;
++        spec->headset_capture_format_setup_needed = 1;
          // code copied from default resume ops
          snd_hda_codec_init(codec);       
  	snd_hda_regmap_sync(codec);
@@ -241,7 +241,7 @@ index 13366b6..f69cafd 100644
         spec->headset_phase = 2;
  
 diff --git a/patch_cirrus/patch_cirrus_apple.h b/patch_cirrus/patch_cirrus_apple.h
-index 013295d..5331fed 100644
+index 013295d..09bbb82 100644
 --- a/patch_cirrus/patch_cirrus_apple.h
 +++ b/patch_cirrus/patch_cirrus_apple.h
 @@ -490,6 +490,11 @@ struct cs8409_apple_spec {
@@ -314,17 +314,17 @@ index 013295d..5331fed 100644
 +        {
 +                if (cs_8409_boot_setup(codec) < 0)
 +                        codec_err(codec, "cs_8409_apple_resume boot setup failed\n");
-+                // a stream kept open over the suspend is only prepared again, not reopened,
-+                // so its init count (reset at open) would skip the play/capture setup on the
-+                // codec the boot setup just reset - a held capture then delivers no samples
-+                spec->play_init = 0;
-+                spec->play_init_count = 0;
-+                spec->capture_init = 0;
-+                spec->capture_init_count = 0;
-+                spec->headset_play_format_setup_needed = 1;
-+                spec->headset_capture_format_setup_needed = 1;
 +                cs_8409_apple_save_gpio_state(codec);
 +        }
++        // a stream kept open over the suspend is only prepared again, not reopened, so its
++        // init count (reset at open) would skip the play/capture setup. s2idle keeps the GPIOs,
++        // but the suspend still clears the converter streams, so do this on every resume
++        spec->play_init = 0;
++        spec->play_init_count = 0;
++        spec->capture_init = 0;
++        spec->capture_init_count = 0;
++        spec->headset_play_format_setup_needed = 1;
++        spec->headset_capture_format_setup_needed = 1;
          // code copied from default resume patch ops
  	if (codec->patch_ops.init)
  	        codec->patch_ops.init(codec);
