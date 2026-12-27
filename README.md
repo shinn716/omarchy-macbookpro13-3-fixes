@@ -16,7 +16,7 @@ I run these on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy. They are specific to 
 | Touch Bar | Stays dark, or lights up but ignores taps, after sleep | Driver patch that restores the display and the keys on wake |
 | 中/英 key (Caps Lock) | Does nothing | Switches the input method (added by hand, see below) |
 | Cmd+Z | Does nothing | Undoes, except in terminals, where Ctrl+Z suspends the running program (added by hand, see below) |
-| Trackpad | No macOS-style three-finger drag | Three-finger drag works, and the old three-finger gestures move to four fingers (added by hand, see below) |
+| Trackpad | No macOS-style three-finger drag; tapping and then resting one finger holds the button down | Three-finger drag works, one-finger tap-and-drag is off, and the old three-finger gestures move to four fingers (added by hand, see below) |
 
 ## Install
 

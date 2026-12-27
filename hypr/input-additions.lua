@@ -5,7 +5,8 @@ o.bind("code:66", "Switch input language (中/英 key)", "omarchy-input-method c
 
 -- macOS-style three-finger drag: three fingers hold the left button and drag.
 -- Omarchy's three-finger gestures are off (hyprland.lua) and live on four fingers.
-hl.config({ input = { touchpad = { drag_3fg = 1 } } })
+-- One finger never holds the button (no tap-then-rest drag); only three fingers do.
+hl.config({ input = { touchpad = { drag_3fg = 1, tap_and_drag = false } } })
 hl.gesture({ fingers = 4, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r-1" })) end })
 hl.gesture({ fingers = 4, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r+1" })) end })
 hl.gesture({ fingers = 4, direction = "up", action = "special", workspace_name = "qconsole" })
