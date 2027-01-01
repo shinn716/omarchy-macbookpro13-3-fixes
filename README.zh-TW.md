@@ -8,6 +8,7 @@
 |---|---|---|
 | 睡眠 | 闔上螢幕後當機 | 睡眠前卸下 Thunderbolt 與 Wi-Fi，醒來再接回，並使用 s2idle。USB-C 外接硬碟會先卸載，如果還在使用，電腦就不會睡眠 |
 | 睡眠 | T1 晶片每 40 分鐘喚醒電腦一次 | 睡眠腳本關閉它的喚醒功能；點 Touch Bar 不再能喚醒電腦 |
+| 休眠 | 醒來後 Touch Bar 不亮 | 休眠改用 `shutdown` 模式，不用 `platform`。和睡眠一樣會先卸載 USB-C 硬碟 |
 | 喇叭驅動 | 完全沒有聲音 | [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) 加上 PR #238、#249，並關閉音效省電 |
 | 喇叭驅動 | 睡眠時如果有程式佔著喇叭（播放器暫停中也算），醒來後沒有聲音 | 修補驅動，每次醒來都重新設定喇叭 |
 | 麥克風 | 停止播放幾秒後錄音會中斷，而且沒有錯誤訊息；輸入音量的設定也沒有作用 | 修補喇叭驅動。這台的輸入音量設 80% 適合一般說話 |
@@ -50,6 +51,25 @@
 sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-lid-suspend.conf
 ```
 
+### 選用：用電池時闔上螢幕就休眠
+
+這台睡眠時還是很耗電：充飽的電池不到 12 小時就沒電，大約 4 W。休眠會把記憶體存到 SSD 再關機。
+醒來要重新走一次開機流程，包括輸入磁碟密碼。
+
+先執行 `./install.sh`，再設定休眠（會建立和記憶體一樣大的 swap 檔），然後重新開機：
+
+```bash
+omarchy-hibernation-setup
+# 重新開機後，先用 systemctl hibernate 測一次，再執行：
+sudo install -Dm644 optional/91-lid-hibernate.conf /etc/systemd/logind.conf.d/91-lid-hibernate.conf
+sudo systemctl reload systemd-logind
+# 電量剩 10% 就休眠，而不是等到 2% 才睡眠
+sudo install -Dm644 optional/90-hibernate.conf /etc/UPower/UPower.conf.d/90-hibernate.conf
+sudo systemctl restart upower
+```
+
+接電源時的闔蓋設定不變。如果插著電闔上螢幕、之後才拔電源，電腦可能仍是一般睡眠，會繼續耗電（尚未測試）。
+
 ## 喇叭參數為什麼適用
 
 這台韌體裡的 `layout-id` 是 `39 00 00 00`，也就是 57。mbp143-audio 是為 MacBookPro14,3 寫的，那台用的也是 57。
@@ -67,9 +87,13 @@ journalctl -k -b | grep -A1 'property: layout-id'
 - 在全新系統上完整執行 `install.sh`（我是在一台電腦上一項一項裝好的）
 - 插拔耳機時的自動切換，以及高音量
 - 耳機麥克風。從驅動程式碼來看，用它錄音時，停止播放後很可能還是會中斷
-- deep（S3）睡眠模式。用 s2idle 時，目前最長連續睡過 9 小時
+- 休眠一整晚、插電闔上螢幕後才拔電源，以及電量剩 10% 時自動休眠。`shutdown` 模式目前成功過兩次：插電時用 `systemctl hibernate` 一次，用電池闔上螢幕一次
 - 插著耳機睡眠，醒來後耳機還有沒有聲音
 - 接著真正的 USB-C 外接硬碟睡眠。用模擬磁碟測過：會正常卸載，加密磁碟會上鎖，使用中的磁碟會擋下睡眠
+
+## 不能用
+
+- deep（S3）睡眠模式：大約 4 秒後會自己醒來，而且 USB-C 孔要重新開機才會恢復
 
 ## 移除
 
@@ -88,10 +112,10 @@ sudo rm -r /usr/src/snd_hda_macbookpro-0.1
 
 # 系統設定（在這個資料夾執行）
 (cd system && find . -type f -printf '/%P\n') | xargs sudo rm
-sudo rm -f /etc/systemd/logind.conf.d/90-lid-suspend.conf
+sudo rm -f /etc/systemd/logind.conf.d/90-lid-suspend.conf /etc/systemd/logind.conf.d/91-lid-hibernate.conf /etc/UPower/UPower.conf.d/90-hibernate.conf
 ```
 
-完成後重新開機。
+完成後重新開機。如果也要移除休眠，執行 `omarchy-hibernation-remove`。
 
 ## 授權
 

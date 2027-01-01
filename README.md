@@ -8,6 +8,7 @@ I run these on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy. They are specific to 
 |---|---|---|
 | Sleep | Hangs after closing the lid | Thunderbolt and Wi-Fi are detached before sleep and come back on wake, using s2idle. External USB-C disks are unmounted first. If one is still in use, the Mac stays awake |
 | Sleep | The T1 chip wakes the Mac every 40 minutes | The sleep script turns off its wake-up; tapping the Touch Bar no longer wakes the Mac |
+| Hibernation | The Touch Bar stays dark after resume | Hibernation uses `shutdown` mode instead of `platform`. USB-C disks are unmounted first, as for sleep |
 | Speaker driver | No sound at all | [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) with PRs #238 and #249, and audio power saving turned off |
 | Speaker driver | Silent after sleep if a program was still holding the speakers, even a paused player | Driver patch that sets the speakers up again on every wake |
 | Microphone | Recording stops without an error a few seconds after playback ends, and the input volume setting is ignored | Speaker driver patch. 80% input volume suits normal speech here |
@@ -50,6 +51,25 @@ If you never work that way, you can make it sleep instead. Run this, then reboot
 sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-lid-suspend.conf
 ```
 
+### Optional: hibernate on lid close on battery
+
+Sleep still uses a lot of power on this Mac: a full battery was empty in under 12 hours, about 4 W. Hibernation saves memory to the SSD and turns the Mac off.
+Waking takes a normal boot, including the disk password.
+
+Run `./install.sh` first. Then set up hibernation, which creates a swap file the size of your memory, and reboot:
+
+```bash
+omarchy-hibernation-setup
+# after the reboot, test `systemctl hibernate` once, then:
+sudo install -Dm644 optional/91-lid-hibernate.conf /etc/systemd/logind.conf.d/91-lid-hibernate.conf
+sudo systemctl reload systemd-logind
+# hibernate at 10% battery, instead of sleeping at 2%
+sudo install -Dm644 optional/90-hibernate.conf /etc/UPower/UPower.conf.d/90-hibernate.conf
+sudo systemctl restart upower
+```
+
+On external power the lid setting does not change. If you close the lid while plugged in and unplug later, the Mac may stay in normal sleep and keep draining the battery (not tested).
+
 ## Why the speaker parameters fit
 
 The `layout-id` in this Mac's firmware is `39 00 00 00`, or 57. The MacBookPro14,3, which mbp143-audio was written for, uses the same number.
@@ -67,9 +87,13 @@ journalctl -k -b | grep -A1 'property: layout-id'
 - A full run of `install.sh` on a fresh system (I installed the parts one by one, on one machine)
 - Automatic switching when headphones are plugged in or out, and high volume
 - Headset microphones. From the driver code, recording with one probably still stops when playback ends
-- Sleep in deep (S3) mode. With s2idle, the longest unbroken sleep so far was 9 hours
+- Hibernating overnight, unplugging after closing the lid, and the automatic hibernation at 10% battery. In `shutdown` mode hibernation has worked twice: once plugged in with `systemctl hibernate`, and once on battery by closing the lid
 - Whether plugged-in headphones still have sound after sleep
 - Sleep with a real USB-C disk attached. On simulated disks, unmounting works, encrypted disks get locked, and a disk in use blocks sleep
+
+## Does not work
+
+- Sleep in deep (S3) mode: the Mac wakes by itself after about 4 seconds, and the USB-C ports are gone until a reboot
 
 ## Uninstall
 
@@ -88,10 +112,10 @@ sudo rm -r /usr/src/snd_hda_macbookpro-0.1
 
 # System settings (run in this folder)
 (cd system && find . -type f -printf '/%P\n') | xargs sudo rm
-sudo rm -f /etc/systemd/logind.conf.d/90-lid-suspend.conf
+sudo rm -f /etc/systemd/logind.conf.d/90-lid-suspend.conf /etc/systemd/logind.conf.d/91-lid-hibernate.conf /etc/UPower/UPower.conf.d/90-hibernate.conf
 ```
 
-Reboot when done.
+Reboot when done. To remove hibernation too, run `omarchy-hibernation-remove`.
 
 ## License
 
