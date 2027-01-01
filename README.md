@@ -31,6 +31,9 @@ I run these on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy. They are specific to 
 
 3. **Turn the volume down before you play anything for the first time.**
 
+If the Touch Bar and the sound are both gone after a system update, the drivers were not built for the new kernel. Run `./install.sh` again, then reboot.
+This happened to me because Omarchy's cleanup of unused packages had removed `dkms`; `install.sh` now marks it as wanted.
+
 ### Keyboard and trackpad
 
 Add the contents of `hypr/input-additions.lua` to the end of `~/.config/hypr/input.lua`, and remove the existing `caps:escape` line.

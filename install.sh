@@ -13,6 +13,9 @@ model=$(cat /sys/class/dmi/id/product_name)
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
+# built <module/version>: installed for the running kernel?
+built() { [[ $(dkms status "$1" -k "$(uname -r)") == *installed* ]]; }
+
 # fetch <url> <commit> <dir> <patch>
 fetch() {
   git clone -q "$1" "$work/$3"
@@ -26,6 +29,8 @@ packages=(base-devel git wget dkms "$headers")
 # rustup provides cargo too, and conflicts with the rust package
 command -v cargo >/dev/null || packages+=(rust)
 omarchy pkg add "${packages[@]}"
+# If dkms first came in as a dependency, Omarchy's orphan cleanup removes it, and the next kernel gets no drivers.
+sudo pacman -D --asexplicit dkms "$headers"
 
 say "==> 睡眠、Touch Bar 與音效省電設定" "==> Sleep, Touch Bar and audio power settings"
 while read -r f; do
@@ -37,10 +42,7 @@ commit=1931615d723899f64b352e9e7ed2368c21c49728
 src=/usr/src/snd_hda_macbookpro-0.1
 # The version is always 0.1, so remember which source was built.
 stamp="$commit $(sha256sum < patches/snd_hda_macbookpro.patch)"
-if [[ $(cat "$src/.source" 2>/dev/null) == "$stamp" ]] &&
-  [[ $(dkms status snd_hda_macbookpro/0.1) == *"$(uname -r)"*installed* ]]; then
-  say "已是最新，略過" "Already up to date, skipping"
-else
+if [[ $(cat "$src/.source" 2>/dev/null) != "$stamp" ]]; then
   fetch https://github.com/davidjo/snd_hda_macbookpro "$commit" driver snd_hda_macbookpro.patch
   rm -rf "$work/driver/.git"
   echo "$stamp" > "$work/driver/.source"
@@ -49,6 +51,10 @@ else
   fi
   sudo rm -rf "$src"
   sudo cp -rT "$work/driver" "$src"
+fi
+if built snd_hda_macbookpro/0.1; then
+  say "已是最新，略過" "Already up to date, skipping"
+else
   sudo dkms install snd_hda_macbookpro/0.1 -k "$(uname -r)"
 fi
 
@@ -56,10 +62,12 @@ say "==> Touch Bar 睡眠後恢復" "==> Touch Bar after sleep"
 tb=/usr/src/apple-ib-drv-0.1
 if [[ ! -f $tb/apple-touchbar.c ]]; then
   say "找不到 Touch Bar 驅動，請照 README 先安裝，再重跑一次" "Touch Bar driver not found; install it as the README says, then run this again"
-elif grep -q 'return rc < 0 ? rc : 0;' "$tb/apple-touchbar.c"; then
+elif grep -q 'return rc < 0 ? rc : 0;' "$tb/apple-touchbar.c" && built apple-ib-drv/0.1; then
   say "已是最新，略過" "Already up to date, skipping"
 else
-  if grep -q appletb_resume "$tb/apple-touchbar.c"; then
+  if grep -q 'return rc < 0 ? rc : 0;' "$tb/apple-touchbar.c"; then
+    : # already patched, only missing for this kernel
+  elif grep -q appletb_resume "$tb/apple-touchbar.c"; then
     # patched by the first release, which lacks only the key fix
     sudo sed -i '/^static int appletb_set_tb_mode/,/^}/ s|^\treturn rc;$|\t/* success is the number of bytes sent, but the worker expects 0 */\n\treturn rc < 0 ? rc : 0;|' "$tb/apple-touchbar.c"
   else

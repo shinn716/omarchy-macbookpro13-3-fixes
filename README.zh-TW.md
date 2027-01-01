@@ -31,6 +31,9 @@
 
 3. **第一次播放前先把音量調低。**
 
+如果系統更新後 Touch Bar 和聲音都不見了，就是驅動沒有替新核心編譯。再執行一次 `./install.sh`，然後重新開機。
+我遇過這個狀況，因為 Omarchy 清理未使用的套件時移除了 `dkms`；現在 `install.sh` 會把它標記為需要保留。
+
 ### 鍵盤與觸控板
 
 把 `hypr/input-additions.lua` 的內容加到 `~/.config/hypr/input.lua` 最後，並移除原本的 `caps:escape` 那一行。
