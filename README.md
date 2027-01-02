@@ -2,50 +2,38 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-I run these on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy. They are specific to this model, which has the T1 Touch Bar, so don't apply them to another Mac unchanged.
+For this model only (T1 Touch Bar). I run it on Omarchy 4.6.3 with kernel 7.3.10-6-omarchy.
 
-| Item | Problem | Fix |
-|---|---|---|
-| Sleep | Hangs after closing the lid | Thunderbolt and Wi-Fi are detached before sleep and come back on wake, using s2idle. External USB-C disks are unmounted first. If one is still in use, the Mac stays awake |
-| Sleep | The T1 chip wakes the Mac every 40 minutes | The sleep script turns off its wake-up; tapping the Touch Bar no longer wakes the Mac |
-| Hibernation | The Touch Bar stays dark after resume | Hibernation uses `shutdown` mode instead of `platform`. USB-C disks are unmounted first, as for sleep |
-| Speaker driver | No sound at all | [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) with PRs #238 and #249, and audio power saving turned off |
-| Speaker driver | Silent after sleep if a program was still holding the speakers, even a paused player | Driver patch that sets the speakers up again on every wake |
-| Microphone | Recording stops without an error a few seconds after playback ends, and the input volume setting is ignored | Speaker driver patch. 80% input volume suits normal speech here |
-| Speaker sound | Thin, weak bass | Apple's speaker parameters (layout 57), from [mbp143-audio](https://github.com/dnlbtz/mbp143-audio) |
-| Touch Bar | Shows media keys by default | Shows F1 to F12 by default |
-| Touch Bar | Stays dark, or lights up but ignores taps, after sleep | Driver patch that restores the display and the keys on wake |
-| 中/英 key (Caps Lock) | Does nothing | Switches the input method (added by hand, see below) |
-| Cmd+Z | Does nothing | Undoes, except in terminals, where Ctrl+Z suspends the running program (added by hand, see below) |
-| Trackpad | No macOS-style three-finger drag; tapping and then resting one finger holds the button down | Three-finger drag works, one-finger tap-and-drag is off, and the old three-finger gestures move to four fingers (added by hand, see below) |
+| Item | What it fixes |
+|---|---|
+| Sleep | Hanging after the lid closes, and waking every 40 minutes. Tapping the Touch Bar no longer wakes the Mac, and a USB-C disk in use keeps it awake |
+| Hibernation | Touch Bar staying dark after resume |
+| Speakers | No sound, silence after sleep, and weak bass ([driver](https://github.com/davidjo/snd_hda_macbookpro), [tuning](https://github.com/dnlbtz/mbp143-audio)) |
+| Microphone | Recording that stops after playback ends, and input volume being ignored (80% works well) |
+| Touch Bar | Not working after sleep. F1 to F12 show by default |
+| Keyboard\* | 中/英 (Caps Lock) switches the input method; Cmd+Z undoes, except in terminals |
+| Trackpad\* | Three-finger drag. The old three-finger gestures use four fingers, and one-finger tap-and-drag is off |
+
+\* Added by hand, see [Keyboard and trackpad](#keyboard-and-trackpad).
 
 ## Install
 
-1. Install the Touch Bar driver and Wi-Fi calibration file first. Both come from
-   [sloik/omarchy-macbookpro13-3-t1](https://github.com/sloik/omarchy-macbookpro13-3-t1)
-   (I compared against `50b45d5`), so follow the instructions there. The Wi-Fi file holds your computer's MAC address, which is why it isn't in this repository.
-2. Run this as your normal user, then reboot:
-
-   ```bash
-   ./install.sh
-   ```
-
+1. Install the Touch Bar driver and Wi-Fi calibration file from [sloik/omarchy-macbookpro13-3-t1](https://github.com/sloik/omarchy-macbookpro13-3-t1).
+2. Run `./install.sh` as your normal user, then reboot.
 3. **Turn the volume down before you play anything for the first time.**
 
-If the Touch Bar and the sound are both gone after a system update, the drivers were not built for the new kernel. Run `./install.sh` again, then reboot.
-This happened to me because Omarchy's cleanup of unused packages had removed `dkms`; `install.sh` now marks it as wanted.
+If the Touch Bar and sound are gone after a system update, repeat step 2.
 
 ### Keyboard and trackpad
 
-Add the contents of `hypr/input-additions.lua` to the end of `~/.config/hypr/input.lua`, and remove the existing `caps:escape` line.
-For Cmd+Z, add the contents of `hypr/bindings-additions.lua` to the end of `~/.config/hypr/bindings.lua`.
-Three-finger drag also needs `omarchy_default_gestures = false` enabled in `~/.config/hypr/hyprland.lua`.
-Check the result with `hyprctl reload` and `hyprctl configerrors`.
+1. Append `hypr/input-additions.lua` to `~/.config/hypr/input.lua`, and remove the existing `caps:escape` line.
+2. Cmd+Z: append `hypr/bindings-additions.lua` to `~/.config/hypr/bindings.lua`.
+3. Three-finger drag: enable `omarchy_default_gestures = false` in `~/.config/hypr/hyprland.lua`.
+4. Run `hyprctl reload`, then check `hyprctl configerrors`.
 
 ### Optional: sleep on lid close while plugged in
 
-Omarchy stays awake when you close the lid on external power, because the Mac could otherwise fall asleep while you use an external display.
-If you never work that way, you can make it sleep instead. Run this, then reboot:
+Skip this if you use an external display with the lid closed. Reboot afterwards.
 
 ```bash
 sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-lid-suspend.conf
@@ -53,10 +41,7 @@ sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-l
 
 ### Optional: hibernate on lid close on battery
 
-Sleep still uses a lot of power on this Mac: a full battery was empty in under 12 hours, about 4 W. Hibernation saves memory to the SSD and turns the Mac off.
-Waking takes a normal boot, including the disk password.
-
-Run `./install.sh` first. Then set up hibernation, which creates a swap file the size of your memory, and reboot:
+Sleep empties a full battery in under 12 hours. Hibernation turns the Mac off, but waking takes a full boot. Run `./install.sh` first; the setup creates a swap file the size of your memory.
 
 ```bash
 omarchy-hibernation-setup
@@ -68,36 +53,17 @@ sudo install -Dm644 optional/90-hibernate.conf /etc/UPower/UPower.conf.d/90-hibe
 sudo systemctl restart upower
 ```
 
-On external power the lid setting does not change. If you close the lid while plugged in and unplug later, the Mac may stay in normal sleep and keep draining the battery (not tested).
+If you close the lid while plugged in and unplug later, the battery may keep draining (not tested).
 
-## Why the speaker parameters fit
+## Known limits
 
-The `layout-id` in this Mac's firmware is `39 00 00 00`, or 57. The MacBookPro14,3, which mbp143-audio was written for, uses the same number.
-To check your own machine, add `dump_apple_properties` to the kernel command line for one boot, then run:
-
-```bash
-journalctl -k -b | grep -A1 'property: layout-id'
-```
-
-`patches/mbp143-audio.patch` takes out the microphone processing, which can mute the internal microphone
-([upstream issue #1](https://github.com/dnlbtz/mbp143-audio/issues/1)).
-
-## Not tested yet
-
-- A full run of `install.sh` on a fresh system (I installed the parts one by one, on one machine)
-- Automatic switching when headphones are plugged in or out, and high volume
-- Headset microphones. From the driver code, recording with one probably still stops when playback ends
-- Hibernating overnight, unplugging after closing the lid, and the automatic hibernation at 10% battery. In `shutdown` mode hibernation has worked twice: once plugged in with `systemctl hibernate`, and once on battery by closing the lid
-- Whether plugged-in headphones still have sound after sleep
-- Sleep with a real USB-C disk attached. On simulated disks, unmounting works, encrypted disks get locked, and a disk in use blocks sleep
-
-## Does not work
-
-- Sleep in deep (S3) mode: the Mac wakes by itself after about 4 seconds, and the USB-C ports are gone until a reboot
+- Deep (S3) sleep does not work: the Mac wakes by itself and loses its USB-C ports until a reboot.
+- Recording with a headset microphone probably still stops when playback ends.
+- Not tested: `install.sh` on a fresh system, switching to headphones and their sound after sleep, high volume, overnight or automatic hibernation, and sleep with a real USB-C disk.
 
 ## Uninstall
 
-Pause all playback and turn the volume down first. Without the tuning, the speakers have no crossover or overheating protection.
+Pause playback and turn the volume down first: without the tuning, the speakers have no crossover or overheating protection.
 
 ```bash
 # Speaker tuning
