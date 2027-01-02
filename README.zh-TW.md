@@ -2,50 +2,38 @@
 
 [English](README.md) | 繁體中文
 
-我在 Omarchy 4.6.3、核心 7.3.10-6-omarchy 上使用。內容是針對這個機型（配備 T1 Touch Bar）做的，其他 Mac 請不要直接套用。
+只適用這個機型（有 T1 Touch Bar）。我用的是 Omarchy 4.6.3、核心 7.3.10-6-omarchy。
 
-| 項目 | 原本的問題 | 修正 |
-|---|---|---|
-| 睡眠 | 闔上螢幕後當機 | 睡眠前卸下 Thunderbolt 與 Wi-Fi，醒來再接回，並使用 s2idle。USB-C 外接硬碟會先卸載，如果還在使用，電腦就不會睡眠 |
-| 睡眠 | T1 晶片每 40 分鐘喚醒電腦一次 | 睡眠腳本關閉它的喚醒功能；點 Touch Bar 不再能喚醒電腦 |
-| 休眠 | 醒來後 Touch Bar 不亮 | 休眠改用 `shutdown` 模式，不用 `platform`。和睡眠一樣會先卸載 USB-C 硬碟 |
-| 喇叭驅動 | 完全沒有聲音 | [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) 加上 PR #238、#249，並關閉音效省電 |
-| 喇叭驅動 | 睡眠時如果有程式佔著喇叭（播放器暫停中也算），醒來後沒有聲音 | 修補驅動，每次醒來都重新設定喇叭 |
-| 麥克風 | 停止播放幾秒後錄音會中斷，而且沒有錯誤訊息；輸入音量的設定也沒有作用 | 修補喇叭驅動。這台的輸入音量設 80% 適合一般說話 |
-| 喇叭音質 | 單薄、低音不足 | Apple 的喇叭參數（layout 57），來自 [mbp143-audio](https://github.com/dnlbtz/mbp143-audio) |
-| Touch Bar | 預設顯示媒體鍵 | 改成預設顯示 F1 到 F12 |
-| Touch Bar | 睡眠醒來後不亮，或有亮但按了沒反應 | 修補驅動，醒來時恢復顯示和按鍵 |
-| 中/英 鍵 | 沒有作用 | 切換輸入法（手動加入，見下方） |
-| Cmd+Z | 沒有作用 | 復原。終端機除外，因為那裡的 Ctrl+Z 會暫停正在執行的程式（手動加入，見下方） |
-| 觸控板 | 沒有 macOS 那種三指拖曳；單指輕點後停留會變成長壓 | 可以三指拖曳，單指輕點後拖曳已關閉，原本的三指手勢改用四指（手動加入，見下方） |
+| 項目 | 修正了什麼 |
+|---|---|
+| 睡眠 | 闔上螢幕後當機、每 40 分鐘自己醒來。改完後點 Touch Bar 叫不醒電腦，USB-C 硬碟還在用時也不會睡 |
+| 休眠 | 醒來後 Touch Bar 不亮 |
+| 喇叭 | 沒聲音、睡醒後沒聲音、低音不夠（[驅動](https://github.com/davidjo/snd_hda_macbookpro)、[調校](https://github.com/dnlbtz/mbp143-audio)） |
+| 麥克風 | 停止播放後錄音會斷、輸入音量調了沒用（設 80% 剛好） |
+| Touch Bar | 睡醒後不能用。預設改成顯示 F1 到 F12 |
+| 鍵盤\* | 中/英 鍵切換輸入法；Cmd+Z 復原，終端機除外 |
+| 觸控板\* | 三指拖曳。原本的三指手勢改成四指，單指輕點後拖曳已關掉 |
+
+\* 要手動加入，見[鍵盤與觸控板](#鍵盤與觸控板)。
 
 ## 安裝
 
-1. 先裝 Touch Bar 驅動和 Wi-Fi 校正檔。兩者都來自
-   [sloik/omarchy-macbookpro13-3-t1](https://github.com/sloik/omarchy-macbookpro13-3-t1)
-   （我對照的版本是 `50b45d5`），請照那邊的說明操作。Wi-Fi 校正檔裡有你電腦的 MAC 位址，所以沒有放進這個專案。
-2. 用一般使用者執行，再重新開機：
-
-   ```bash
-   ./install.sh
-   ```
-
+1. 先從 [sloik/omarchy-macbookpro13-3-t1](https://github.com/sloik/omarchy-macbookpro13-3-t1) 裝 Touch Bar 驅動和 Wi-Fi 校正檔。
+2. 用一般使用者執行 `./install.sh`，再重新開機。
 3. **第一次播放前先把音量調低。**
 
-如果系統更新後 Touch Bar 和聲音都不見了，就是驅動沒有替新核心編譯。再執行一次 `./install.sh`，然後重新開機。
-我遇過這個狀況，因為 Omarchy 清理未使用的套件時移除了 `dkms`；現在 `install.sh` 會把它標記為需要保留。
+系統更新後 Touch Bar 和聲音都不見的話，重做第 2 步。
 
 ### 鍵盤與觸控板
 
-把 `hypr/input-additions.lua` 的內容加到 `~/.config/hypr/input.lua` 最後，並移除原本的 `caps:escape` 那一行。
-要用 Cmd+Z，把 `hypr/bindings-additions.lua` 的內容加到 `~/.config/hypr/bindings.lua` 最後。
-三指拖曳還需要在 `~/.config/hypr/hyprland.lua` 啟用 `omarchy_default_gestures = false`。
-之後用 `hyprctl reload` 和 `hyprctl configerrors` 檢查。
+1. 把 `hypr/input-additions.lua` 的內容加到 `~/.config/hypr/input.lua` 最後，再刪掉原本的 `caps:escape` 那一行。
+2. Cmd+Z：把 `hypr/bindings-additions.lua` 的內容加到 `~/.config/hypr/bindings.lua` 最後。
+3. 三指拖曳：在 `~/.config/hypr/hyprland.lua` 啟用 `omarchy_default_gestures = false`。
+4. 執行 `hyprctl reload`，再用 `hyprctl configerrors` 檢查。
 
 ### 選用：接電源時闔上螢幕也睡眠
 
-接著電源時，Omarchy 闔上螢幕不會睡眠，免得你用外接螢幕到一半電腦睡著。
-如果你不會這樣用，可以執行下面的指令，讓它照樣睡眠。重新開機後生效：
+會闔著筆電用外接螢幕的人請跳過。跑完要重新開機。
 
 ```bash
 sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-lid-suspend.conf
@@ -53,10 +41,7 @@ sudo install -Dm644 optional/90-lid-suspend.conf /etc/systemd/logind.conf.d/90-l
 
 ### 選用：用電池時闔上螢幕就休眠
 
-這台睡眠時還是很耗電：充飽的電池不到 12 小時就沒電，大約 4 W。休眠會把記憶體存到 SSD 再關機。
-醒來要重新走一次開機流程，包括輸入磁碟密碼。
-
-先執行 `./install.sh`，再設定休眠（會建立和記憶體一樣大的 swap 檔），然後重新開機：
+睡眠時，充飽的電池撐不到 12 小時。休眠會直接關機，但醒來得重新開機一次。先跑過 `./install.sh`；設定時會建立跟記憶體一樣大的 swap 檔。
 
 ```bash
 omarchy-hibernation-setup
@@ -68,36 +53,17 @@ sudo install -Dm644 optional/90-hibernate.conf /etc/UPower/UPower.conf.d/90-hibe
 sudo systemctl restart upower
 ```
 
-接電源時的闔蓋設定不變。如果插著電闔上螢幕、之後才拔電源，電腦可能仍是一般睡眠，會繼續耗電（尚未測試）。
+插著電闔上螢幕、之後才拔電源的話，可能會繼續耗電（還沒測過）。
 
-## 喇叭參數為什麼適用
+## 已知限制
 
-這台韌體裡的 `layout-id` 是 `39 00 00 00`，也就是 57。mbp143-audio 是為 MacBookPro14,3 寫的，那台用的也是 57。
-要確認自己的機器，可在開機參數暫時加上 `dump_apple_properties`，開機後執行：
-
-```bash
-journalctl -k -b | grep -A1 'property: layout-id'
-```
-
-`patches/mbp143-audio.patch` 拿掉了麥克風處理，因為它可能讓內建麥克風靜音
-（[上游 issue #1](https://github.com/dnlbtz/mbp143-audio/issues/1)）。
-
-## 尚未測試
-
-- 在全新系統上完整執行 `install.sh`（我是在一台電腦上一項一項裝好的）
-- 插拔耳機時的自動切換，以及高音量
-- 耳機麥克風。從驅動程式碼來看，用它錄音時，停止播放後很可能還是會中斷
-- 休眠一整晚、插電闔上螢幕後才拔電源，以及電量剩 10% 時自動休眠。`shutdown` 模式目前成功過兩次：插電時用 `systemctl hibernate` 一次，用電池闔上螢幕一次
-- 插著耳機睡眠，醒來後耳機還有沒有聲音
-- 接著真正的 USB-C 外接硬碟睡眠。用模擬磁碟測過：會正常卸載，加密磁碟會上鎖，使用中的磁碟會擋下睡眠
-
-## 不能用
-
-- deep（S3）睡眠模式：大約 4 秒後會自己醒來，而且 USB-C 孔要重新開機才會恢復
+- deep（S3）睡眠不能用：電腦會自己醒來，USB-C 孔也要重新開機才會恢復。
+- 用耳機麥克風錄音時，一停止播放很可能還是會斷。
+- 還沒測過：在全新系統上跑 `install.sh`、切換到耳機和睡醒後的耳機聲音、高音量、休眠一整晚或低電量自動休眠、接著真正的 USB-C 硬碟睡眠。
 
 ## 移除
 
-先暫停所有播放，並把音量調低。移除調校後，喇叭就沒有分頻和過熱保護了。
+先暫停播放，並把音量調低：調校一拿掉，喇叭就沒有分頻和過熱保護了。
 
 ```bash
 # 喇叭調校
@@ -115,7 +81,7 @@ sudo rm -r /usr/src/snd_hda_macbookpro-0.1
 sudo rm -f /etc/systemd/logind.conf.d/90-lid-suspend.conf /etc/systemd/logind.conf.d/91-lid-hibernate.conf /etc/UPower/UPower.conf.d/90-hibernate.conf
 ```
 
-完成後重新開機。如果也要移除休眠，執行 `omarchy-hibernation-remove`。
+弄完重新開機。休眠也要移除的話，執行 `omarchy-hibernation-remove`。
 
 ## 授權
 
